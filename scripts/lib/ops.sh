@@ -124,6 +124,23 @@ ops_paths_match() {
   dirextalk_paths_equal "$1" "$2"
 }
 
+ops_remote_null_device_check() {
+  cat <<'EOF'
+if [ ! -c /dev/null ] || [ -L /dev/null ]; then
+  echo 'existing-node update: /dev/null is not the canonical character device' >&2
+  exit 1
+fi
+null_identity=$(sudo stat -Lc '%F|%t|%T|%u:%g|%a' -- /dev/null) || {
+  echo 'existing-node update: /dev/null metadata is unavailable' >&2
+  exit 1
+}
+if [ "$null_identity" != 'character special file|1|3|0:0|666' ]; then
+  echo 'existing-node update: /dev/null has a non-canonical device identity' >&2
+  exit 1
+fi
+EOF
+}
+
 ops_remote_base() {
   local state=$1 keyfile pubip
   keyfile=$(ops_state_get "$state" '.resources.key_file')
@@ -292,7 +309,7 @@ EOF
 
 ops_stage_current_host_integration() (
   local state=$1 expected_old=$2 integration_bundle split_bundle split_sha_file expected_sha actual_sha result status
-  local remote_command remote_release_command remote_receipt_check public_ip host_region identity
+  local remote_command remote_release_command remote_receipt_check remote_null_check public_ip host_region identity
   local -a integration_files
   split_bundle=$OPS_SPLIT_DIR/canonical-bundle.tar.gz
   split_sha_file=$split_bundle.sha256
@@ -336,6 +353,7 @@ ops_stage_current_host_integration() (
   }
   expected_machine_id=$(ops_state_get "$state" .node_identity.machine_id)
   expected_docker_engine_id=$(ops_state_get "$state" .node_identity.docker_engine_id)
+  remote_null_check=$(ops_remote_null_device_check)
   remote_receipt_check="receipt=/var/dirextalk-message-server/split/.env; [ -f \"\$receipt\" ] && [ ! -L \"\$receipt\" ] && [ \"\$(sudo stat -c '%u:%g:%a' \"\$receipt\")\" = 0:0:400 ]; [ \"\$(sudo stat -c '%d:%i:%u:%g:%a' \"\$receipt\")\" = $(ops_sh_quote "$DIREXTALK_REMOTE_SPLIT_RECEIPT_IDENTITY") ]; [ \"\$(sudo sha256sum \"\$receipt\" | awk '{print \$1}')\" = $(ops_sh_quote "$DIREXTALK_REMOTE_SPLIT_RECEIPT_SHA") ]; [ \"\$(sudo grep -Fxc -- $(ops_sh_quote "DIREXTALK_MESSAGE_SERVER_VERSION=$DIREXTALK_REMOTE_MESSAGE_VERSION") \"\$receipt\")\" = 1 ]; [ \"\$(sudo grep -Fxc -- $(ops_sh_quote "DIREXTALK_MESSAGE_SERVER_IMAGE=$DIREXTALK_REMOTE_MESSAGE_IMAGE") \"\$receipt\")\" = 1 ]; [ \"\$(sudo grep -Fxc -- $(ops_sh_quote "DIREXTALK_MESSAGE_SOURCE_REVISION=$DIREXTALK_REMOTE_MESSAGE_REVISION") \"\$receipt\")\" = 1 ]; [ \"\$(sudo grep -Fxc -- $(ops_sh_quote "DIREXTALK_AGENT_VERSION=$DIREXTALK_REMOTE_AGENT_VERSION") \"\$receipt\")\" = 1 ]; [ \"\$(sudo grep -Fxc -- $(ops_sh_quote "DIREXTALK_AGENT_IMAGE=$DIREXTALK_REMOTE_AGENT_IMAGE") \"\$receipt\")\" = 1 ]; [ \"\$(sudo grep -Fxc -- $(ops_sh_quote "DIREXTALK_AGENT_SOURCE_REVISION=$DIREXTALK_REMOTE_AGENT_REVISION") \"\$receipt\")\" = 1 ];"
   remote_release_command=''
   if [ "${DIREXTALK_UPDATE_MESSAGE_APPLY:-false}" = true ]; then
@@ -348,7 +366,7 @@ ops_stage_current_host_integration() (
     remote_release_command+="sudo /var/dirextalk-message-server/production-ops/reconcile-production.sh; "
     remote_release_command="release_lock=/var/dirextalk-message-server/.direct-release-update.lock; sudo install -o root -g root -m 0600 /dev/null \"\$release_lock\"; sudo flock -n \"\$release_lock\" sh -c $(ops_sh_quote "$remote_release_command"); "
   fi
-  remote_command="set -eu; expected_machine_id=$(ops_sh_quote "$expected_machine_id"); expected_docker_engine_id=$(ops_sh_quote "$expected_docker_engine_id"); [ \"\$(cat /etc/machine-id)\" = \"\$expected_machine_id\" ] && [ \"\$(sudo docker info --format '{{.ID}}')\" = \"\$expected_docker_engine_id\" ]; $remote_receipt_check stage=\$(sudo mktemp -d /tmp/dirextalk-updater-integration.XXXXXX); trap 'sudo rm -rf \"\$stage\"' EXIT; sudo chmod 0700 \"\$stage\"; sudo tar --no-same-owner -xzf - -C \"\$stage\"; sudo bash \"\$stage/cloud-init/split/apply-host-integration.sh\" \"\$stage\" \"\$stage/${split_bundle##*/}\" /var/dirextalk-message-server $(ops_sh_quote "$expected_old") $(ops_sh_quote "$public_ip") $(ops_sh_quote "$host_region"); $remote_release_command [ \"\$(cat /etc/machine-id)\" = \"\$expected_machine_id\" ] && [ \"\$(sudo docker info --format '{{.ID}}')\" = \"\$expected_docker_engine_id\" ]; printf '%s\\t%s\\t%s\\n' \"\$expected_machine_id\" \"\$expected_docker_engine_id\" $(ops_sh_quote "$actual_sha")"
+  remote_command="set -eu; $remote_null_check; expected_machine_id=$(ops_sh_quote "$expected_machine_id"); expected_docker_engine_id=$(ops_sh_quote "$expected_docker_engine_id"); [ \"\$(cat /etc/machine-id)\" = \"\$expected_machine_id\" ] && [ \"\$(sudo docker info --format '{{.ID}}')\" = \"\$expected_docker_engine_id\" ]; $remote_receipt_check stage=\$(sudo mktemp -d /tmp/dirextalk-updater-integration.XXXXXX); trap 'sudo rm -rf \"\$stage\"' EXIT; sudo chmod 0700 \"\$stage\"; sudo tar --no-same-owner -xzf - -C \"\$stage\"; sudo bash \"\$stage/cloud-init/split/apply-host-integration.sh\" \"\$stage\" \"\$stage/${split_bundle##*/}\" /var/dirextalk-message-server $(ops_sh_quote "$expected_old") $(ops_sh_quote "$public_ip") $(ops_sh_quote "$host_region"); $remote_release_command [ \"\$(cat /etc/machine-id)\" = \"\$expected_machine_id\" ] && [ \"\$(sudo docker info --format '{{.ID}}')\" = \"\$expected_docker_engine_id\" ]; printf '%s\\t%s\\t%s\\n' \"\$expected_machine_id\" \"\$expected_docker_engine_id\" $(ops_sh_quote "$actual_sha")"
   if result=$(ops_ssh "$state" "$remote_command" <"$integration_bundle"); then
     :
   else

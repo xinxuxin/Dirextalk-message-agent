@@ -7,9 +7,29 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/bin" "$tmp/host/etc/systemd/system"
 
+# Exercise the real integration entrypoint with a regular file mounted over
+# /dev/null. It must reject the host before argument handling or mutation and
+# leave the substituted file unchanged.
+if command -v bwrap >/dev/null 2>&1 && \
+   bwrap --ro-bind / / /usr/bin/true >/dev/null 2>&1; then
+  regular_null=$tmp/regular-null
+  : >"$regular_null"
+  chmod 0644 "$regular_null"
+  regular_null_before=$(stat -c '%d:%i:%u:%g:%a' "$regular_null")
+  if bwrap --ro-bind / / --bind "$regular_null" /dev/null --proc /proc \
+    /usr/bin/bash "$apply" \
+    >"$tmp/invalid-null.stdout" 2>"$tmp/invalid-null.stderr"; then
+    echo 'host integration accepted a regular file as /dev/null' >&2
+    exit 1
+  fi
+  grep -Fq '/dev/null is not the canonical character device' "$tmp/invalid-null.stderr"
+  [ "$(stat -c '%d:%i:%u:%g:%a' "$regular_null")" = "$regular_null_before" ]
+fi
+
 cat >"$tmp/bin/stat" <<'EOF'
 #!/usr/bin/env bash
 case "$*" in
+  *"%F|%t|%T|%u:%g|%a"*) exec /usr/bin/stat "$@" ;;
   *"%u:%g:%a"*) printf '0:0:%s\n' "$(/usr/bin/stat -c '%a' "${!#}")" ;;
   *"%u:%g"*) printf '0:0\n' ;;
   *) exec /usr/bin/stat "$@" ;;
