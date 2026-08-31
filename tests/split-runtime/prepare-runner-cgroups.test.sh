@@ -112,6 +112,66 @@ runner_test_tmp=$(mktemp -d "${TMPDIR:-/tmp}/dirextalk-runner-prep-test.XXXXXX")
 runner_test_cleanup() { rm -rf -- "$runner_test_tmp"; }
 trap runner_test_cleanup EXIT
 
+# Exercise the actual wrapper with an ordinary file mounted over /dev/null.
+# The helper must reject it before even its dry-run path performs a suppressed
+# host query, and it must leave the substituted file's identity untouched.
+if command -v bwrap >/dev/null 2>&1 && \
+   bwrap --ro-bind / / /usr/bin/true >/dev/null 2>&1; then
+  regular_null=$runner_test_tmp/regular-null
+  : >"$regular_null"
+  chmod 0644 "$regular_null"
+  regular_null_before=$(stat -c '%d:%i:%u:%g:%a' "$regular_null")
+  if bwrap --ro-bind / / --bind "$regular_null" /dev/null --proc /proc \
+    "$script" --dry-run "$stack" \
+    >"$runner_test_tmp/invalid-null.stdout" 2>"$runner_test_tmp/invalid-null.stderr"; then
+    echo "runner preparation accepted a regular file as /dev/null" >&2
+    exit 1
+  fi
+  grep -Fq '/dev/null is not the canonical character device' \
+    "$runner_test_tmp/invalid-null.stderr"
+  [ "$(stat -c '%d:%i:%u:%g:%a' "$regular_null")" = "$regular_null_before" ]
+fi
+
+# A hostile ControlGroup value must be rejected before either metadata
+# mutation command is reached. This protects /dev/null independently of the
+# current fixed cgroup mount prefix and suffix derivation.
+cat >"$runner_test_tmp/parent-process-functions.sh" <<'EOF'
+die() {
+  printf '%s\n' "$*" >&2
+  exit 1
+}
+EOF
+{
+  sed -n '/^require_control_group_identity() {/,/^}$/p' "$script"
+  sed -n '/^prepare_parent_process_control() {/,/^}$/p' "$script"
+} >>"$runner_test_tmp/parent-process-functions.sh"
+mkdir -p "$runner_test_tmp/mutation-bin"
+for mutation_command in chown chmod; do
+  cat >"$runner_test_tmp/mutation-bin/$mutation_command" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$0 $*" >>"$DIREXTALK_MUTATION_LOG"
+exit 0
+EOF
+  chmod 0755 "$runner_test_tmp/mutation-bin/$mutation_command"
+done
+: >"$runner_test_tmp/mutation.log"
+if PATH="$runner_test_tmp/mutation-bin:$PATH" \
+  DIREXTALK_MUTATION_LOG="$runner_test_tmp/mutation.log" bash -c '
+    source "$1"
+    cgroup_fs=/sys/fs/cgroup
+    prepare_parent_process_control \
+      core 65530 65530 dirextalk-core-runner@d-abcdefghijklmnopqrstuvwxyz.service \
+      d-abcdefghijklmnopqrstuvwxyz-core-runner.slice /dev/null
+  ' _ "$runner_test_tmp/parent-process-functions.sh" \
+  >"$runner_test_tmp/invalid-control-group.stdout" \
+  2>"$runner_test_tmp/invalid-control-group.stderr"; then
+  echo "runner preparation accepted /dev/null as a ControlGroup identity" >&2
+  exit 1
+fi
+grep -Fq 'ControlGroup is not bound to exact stack parent/unit' \
+  "$runner_test_tmp/invalid-control-group.stderr"
+[ ! -s "$runner_test_tmp/mutation.log" ]
+
 cat >"$runner_test_tmp/cgroup-procs-function.sh" <<'EOF'
 die() {
   printf '%s\n' "$*" >&2

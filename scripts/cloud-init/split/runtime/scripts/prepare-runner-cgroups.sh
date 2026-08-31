@@ -5,6 +5,32 @@
 # caller-supplied unit, user, path, command, or image.
 set -Eeuo pipefail
 
+require_canonical_null_device() {
+  local path=/dev/null metadata file_type device_major device_minor owner mode
+  [ -c "$path" ] && [ ! -L "$path" ] || {
+    echo "runner cgroup preparation: /dev/null is not the canonical character device" >&2
+    exit 1
+  }
+  if metadata=$(stat -Lc '%F|%t|%T|%u:%g|%a' -- "$path"); then
+    :
+  else
+    echo "runner cgroup preparation: /dev/null metadata is unavailable" >&2
+    exit 1
+  fi
+  IFS='|' read -r file_type device_major device_minor owner mode <<<"$metadata"
+  [ "$file_type" = 'character special file' ] && \
+    [ "$device_major:$device_minor" = 1:3 ] && \
+    [ "$owner" = 0:0 ] && [ "$mode" = 666 ] || {
+      echo "runner cgroup preparation: /dev/null has a non-canonical device identity" >&2
+      exit 1
+    }
+}
+
+# This must precede every best-effort redirection in this root-owned helper.
+# A missing or replaced /dev/null must never be recreated or accepted while
+# runner identities and cgroup ownership are being prepared.
+require_canonical_null_device
+
 usage() {
   echo "usage: $0 [--dry-run] STACK_NAME" >&2
   exit 2
@@ -569,7 +595,7 @@ write_subtree_controllers() {
 require_control_group_identity() {
   local role=$1 unit=$2 parent=$3 control_group=$4
   case "$control_group" in
-    *"/$parent/$unit"|*"/$parent/$unit/"*) ;;
+    *"/$parent/$unit") ;;
     *) die "$role ControlGroup is not bound to exact stack parent/unit: $control_group" ;;
   esac
   [ "$control_group" != / ] || die "$role ControlGroup cannot be the cgroup root"
@@ -638,8 +664,9 @@ prepare_root() {
 }
 
 prepare_parent_process_control() {
-  local role=$1 uid=$2 gid=$3 parent=$4 control_group=$5
-  local parent_group parent_root parent_procs canonical fs_type owner mode
+  local role=$1 uid=$2 gid=$3 unit=$4 parent=$5 control_group=$6
+  local parent_group parent_root parent_procs canonical fs_type owner mode identity
+  require_control_group_identity "$role" "$unit" "$parent" "$control_group"
   parent_group=${control_group%/*}
   [ "$parent_group" != "$control_group" ] && [ "$parent_group" != / ] || \
     die "$role parent ControlGroup cannot be derived safely"
@@ -657,8 +684,19 @@ prepare_parent_process_control() {
   [ "$(stat -c '%u:%g' -- "$parent_root")" = 0:0 ] || \
     die "$role parent slice directory must remain root-owned"
   parent_procs=$parent_root/cgroup.procs
+  [ "$parent_procs" != /dev/null ] || \
+    die "$role parent process control must never resolve to /dev/null"
   [ -f "$parent_procs" ] && [ ! -L "$parent_procs" ] || \
     die "$role parent process control is missing: $parent_procs"
+  canonical=$(readlink -f -- "$parent_procs" 2>/dev/null || true)
+  [ "$canonical" = "$parent_procs" ] || \
+    die "$role parent process control is not canonical: $parent_procs"
+  fs_type=$(stat -fc '%T' "$parent_procs" 2>/dev/null || true)
+  [ "$fs_type" = cgroup2fs ] || \
+    die "$role parent process control is not cgroup-v2: $parent_procs"
+  identity=$(stat -c '%d:%i' -- "$parent_procs" 2>/dev/null || true)
+  printf '%s\n' "$identity" | grep -Eq '^[0-9]+:[0-9]+$' || \
+    die "$role parent process control identity is unavailable"
   owner=$(stat -c '%u:%g' -- "$parent_procs" 2>/dev/null || true)
   case "$owner" in
     0:0|"$uid:$gid") ;;
@@ -666,8 +704,14 @@ prepare_parent_process_control() {
   esac
   mode=$(stat -c '%a' -- "$parent_procs" 2>/dev/null || true)
   [ "$mode" = 644 ] || die "$role parent process control has unexpected mode $mode"
+  [ "$(stat -c '%d:%i' -- "$parent_procs" 2>/dev/null || true)" = "$identity" ] || \
+    die "$role parent process control identity changed before ownership update"
   chown "$uid:$gid" -- "$parent_procs" || die "$role parent process control ownership update failed"
+  [ "$(stat -c '%d:%i' -- "$parent_procs" 2>/dev/null || true)" = "$identity" ] || \
+    die "$role parent process control identity changed before mode update"
   chmod 0644 -- "$parent_procs" || die "$role parent process control mode update failed"
+  [ "$(stat -c '%d:%i' -- "$parent_procs" 2>/dev/null || true)" = "$identity" ] || \
+    die "$role parent process control identity changed after metadata update"
   [ "$(stat -c '%u:%g' -- "$parent_procs")" = "$uid:$gid" ] || \
     die "$role parent process control owner postcondition failed"
   [ "$(stat -c '%a' -- "$parent_procs")" = 644 ] || \
@@ -691,7 +735,7 @@ verify_unit_definition "$extension_unit" "$extension_template" "$extension_user"
 extension_control_group=$(unit_control_group "$extension_unit")
 require_control_group_identity extension "$extension_unit" "$extension_parent" "$extension_control_group"
 extension_main_pid=$(unit_property "$extension_unit" MainPID)
-extension_parent_output=$(prepare_parent_process_control extension "$extension_uid" "$extension_gid" "$extension_parent" "$extension_control_group")
+extension_parent_output=$(prepare_parent_process_control extension "$extension_uid" "$extension_gid" "$extension_unit" "$extension_parent" "$extension_control_group")
 mapfile -t extension_parent_metadata <<<"$extension_parent_output"
 extension_parent_root=${extension_parent_metadata[0]}
 extension_parent_procs=${extension_parent_metadata[1]}
@@ -703,7 +747,7 @@ verify_unit_definition "$core_unit" "$core_template" "$core_user" "$core_parent"
 core_control_group=$(unit_control_group "$core_unit")
 require_control_group_identity core "$core_unit" "$core_parent" "$core_control_group"
 core_main_pid=$(unit_property "$core_unit" MainPID)
-core_parent_output=$(prepare_parent_process_control core "$core_uid" "$core_gid" "$core_parent" "$core_control_group")
+core_parent_output=$(prepare_parent_process_control core "$core_uid" "$core_gid" "$core_unit" "$core_parent" "$core_control_group")
 mapfile -t core_parent_metadata <<<"$core_parent_output"
 core_parent_root=${core_parent_metadata[0]}
 core_parent_procs=${core_parent_metadata[1]}

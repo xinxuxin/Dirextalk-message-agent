@@ -51,6 +51,12 @@ The host lifecycle is intentionally small:
   isolation and the small Ubuntu host dependency set, verify formal images,
   and export the portal bootstrap receipt.
 
+Runner cgroup preparation begins by requiring the canonical root-owned
+`/dev/null` character device (major/minor `1:3`, mode `0666`). It refuses an
+invalid device identity before any suppressed host query, and it binds every
+`cgroup.procs` metadata change to the exact canonical cgroup-v2 inode derived
+from the verified systemd unit.
+
 The deployer renders these files into `canonical-bundle.tar.gz` under the
 installed path `deploy/split-agent`. `SOURCE_REVISION` is the Git tree identity
 of this directory and `SOURCE_FILES.sha256` binds every bundled file. Target

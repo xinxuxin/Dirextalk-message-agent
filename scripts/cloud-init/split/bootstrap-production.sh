@@ -2,6 +2,26 @@
 # First-fresh production consumer for the staged canonical split-agent bundle.
 set -euo pipefail
 
+require_canonical_null_device() {
+  local metadata
+  [ -c /dev/null ] && [ ! -L /dev/null ] || {
+    echo 'split bootstrap: /dev/null is not the canonical character device' >&2
+    exit 1
+  }
+  metadata=$(stat -Lc '%F|%t|%T|%u:%g|%a' -- /dev/null) || {
+    echo 'split bootstrap: /dev/null metadata is unavailable' >&2
+    exit 1
+  }
+  [ "$metadata" = 'character special file|1|3|0:0|666' ] || {
+    echo 'split bootstrap: /dev/null has a non-canonical device identity' >&2
+    exit 1
+  }
+}
+
+# Fresh bootstrap validates the host sink before any runner installation or
+# best-effort redirection can create an ordinary file at this device path.
+require_canonical_null_device
+
 base=${DIREXTALK_BOOTSTRAP_BASE:-/var/dirextalk-message-server}
 script_dir=$(cd "$(dirname "$0")" && pwd -P)
 split=$base/deploy/split-agent

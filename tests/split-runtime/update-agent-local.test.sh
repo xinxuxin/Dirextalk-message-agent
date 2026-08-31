@@ -5,6 +5,27 @@ script_dir=$(cd "$(dirname "$0")" && pwd -P)
 script=$script_dir/update-agent-local.sh
 [ -x "$script" ]
 bash -n "$script"
+
+# The real update wrapper used to redirect runner preparation directly to
+# /dev/null. If that device was absent, the parent shell could create an
+# ordinary file before the preparation helper had any chance to reject it.
+if command -v bwrap >/dev/null 2>&1 && \
+   bwrap --ro-bind / / /usr/bin/true >/dev/null 2>&1; then
+  wrapper_tmp=$(mktemp -d "${TMPDIR:-/tmp}/dirextalk-update-null.XXXXXX")
+  regular_null=$wrapper_tmp/regular-null
+  : >"$regular_null"
+  chmod 0644 "$regular_null"
+  before=$(stat -c '%d:%i:%u:%g:%a' "$regular_null")
+  if bwrap --ro-bind / / --bind "$regular_null" /dev/null --proc /proc \
+    "$script" >"$wrapper_tmp/stdout" 2>"$wrapper_tmp/stderr"; then
+    echo 'Agent update accepted a regular file as /dev/null' >&2
+    exit 1
+  fi
+  grep -Fq '/dev/null is not the canonical character device' "$wrapper_tmp/stderr"
+  [ "$(stat -c '%d:%i:%u:%g:%a' "$regular_null")" = "$before" ]
+  rm -rf -- "$wrapper_tmp"
+fi
+
 grep -Fq 'target_image="docker.io/dirextalk/agent:$target_version"' "$script"
 grep -Fq '/usr/local/bin/dirextalk-agent' "$script"
 grep -Fq '/usr/local/bin/dirextalk-extension-runner' "$script"
@@ -17,6 +38,10 @@ grep -Fq 'verify_message_server' "$script"
 grep -Fq 'exact receipt-bound message-server container is unavailable' "$script"
 grep -Fq 'prepare-agent-start-local.sh' "$script"
 grep -Fq 'prepare-runner-cgroups.sh' "$script"
+if grep -Fq 'prepare-runner-cgroups.sh" "$stack" >/dev/null' "$script"; then
+  echo 'Agent update still redirects runner preparation to /dev/null' >&2
+  exit 1
+fi
 grep -Fq 'restart-agent-local.sh' "$script"
 grep -Fq 'agent-secret-init' "$script"
 secret_init_line=$(grep -nF 'agent-secret-init >/dev/null' "$script" | tail -n 1 | cut -d: -f1)

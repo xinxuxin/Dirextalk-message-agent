@@ -1,6 +1,26 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+require_canonical_null_device() {
+  local metadata
+  [ -c /dev/null ] && [ ! -L /dev/null ] || {
+    printf 'split-agent update: /dev/null is not the canonical character device\n' >&2
+    exit 1
+  }
+  metadata=$(stat -Lc '%F|%t|%T|%u:%g|%a' -- /dev/null) || {
+    printf 'split-agent update: /dev/null metadata is unavailable\n' >&2
+    exit 1
+  }
+  [ "$metadata" = 'character special file|1|3|0:0|666' ] || {
+    printf 'split-agent update: /dev/null has a non-canonical device identity\n' >&2
+    exit 1
+  }
+}
+
+# Validate before the first suppressed command. Otherwise a missing device can
+# be recreated as an ordinary file by the shell before runner setup begins.
+require_canonical_null_device
+
 script_dir=$(cd "$(dirname "$0")" && pwd -P)
 stack_dir=$(cd "$script_dir/.." && pwd -P)
 die() { printf 'split-agent update: %s\n' "$*" >&2; exit 1; }
@@ -460,10 +480,15 @@ EOF
       || return 1
     verify_message_server
   fi
-  "$script_dir/prepare-runner-cgroups.sh" "$stack" >/dev/null || {
+  if runner_preparation=$("$script_dir/prepare-runner-cgroups.sh" "$stack"); then
+    [ -n "$runner_preparation" ] || {
+      printf 'split-agent update: rollback runner preparation produced an empty receipt\n' >&2
+      return 1
+    }
+  else
     printf 'split-agent update: rollback runner preparation failed\n' >&2
     return 1
-  }
+  fi
   verify_message_server
   if DIREXTALK_AGENT_IMAGE="$image" \
       "${compose[@]}" up -d --no-deps --force-recreate --no-build --pull never extension-runner core-runner agent >/dev/null 2>&1; then

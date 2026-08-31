@@ -5,6 +5,27 @@
 # receipt-bound Message Server remains a health fence around every mutation.
 
 set -euo pipefail
+
+agent_runtime_require_canonical_null_device() {
+  local metadata
+  [ -c /dev/null ] && [ ! -L /dev/null ] || {
+    printf 'split-agent runtime: /dev/null is not the canonical character device\n' >&2
+    exit 1
+  }
+  metadata=$(stat -Lc '%F|%t|%T|%u:%g|%a' -- /dev/null) || {
+    printf 'split-agent runtime: /dev/null metadata is unavailable\n' >&2
+    exit 1
+  }
+  [ "$metadata" = 'character special file|1|3|0:0|666' ] || {
+    printf 'split-agent runtime: /dev/null has a non-canonical device identity\n' >&2
+    exit 1
+  }
+}
+
+# Existing-node stop/prepare/restart wrappers source this file before their
+# first suppressed host query.
+agent_runtime_require_canonical_null_device
+
 agent_runtime_script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 
 agent_runtime_die() {
