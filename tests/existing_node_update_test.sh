@@ -199,14 +199,13 @@ grep -Fq 'sudo flock -n "$release_lock" sh -c' "$REMOTE_COMMAND"
 remote_command_text=$(cat "$REMOTE_COMMAND")
 bash -n -c "$remote_command_text"
 case "$remote_command_text" in
-  *"null_identity="*"apply-host-integration.sh"*) ;;
-  *) echo 'existing-node consumer did not validate /dev/null before host integration' >&2; exit 1 ;;
+  *"ensure-host-null-device.sh"*"apply-host-integration.sh"*) ;;
+  *) echo 'existing-node consumer did not repair /dev/null before host integration' >&2; exit 1 ;;
 esac
 case "$remote_command_text" in
-  *"null_identity="*"sudo docker pull"*) ;;
-  *) echo 'existing-node consumer did not validate /dev/null before image pull' >&2; exit 1 ;;
+  *"ensure-host-null-device.sh"*"sudo docker pull"*) ;;
+  *) echo 'existing-node consumer did not repair /dev/null before image pull' >&2; exit 1 ;;
 esac
-grep -Fq "character special file|1|3|0:0|666" "$REMOTE_COMMAND"
 if grep -Fq 'exec 7>"$release_lock"' "$REMOTE_COMMAND"; then
   echo 'direct update opened the root-owned release lock from the SSH user' >&2
   exit 1
@@ -222,6 +221,7 @@ if grep -Fq "'$AWS_DEFAULT_REGION'" "$REMOTE_COMMAND"; then
 fi
 transport_listing=$(tar -tzf "$TEST_TRANSPORT")
 grep -Fxq 'cloud-init/split/apply-host-integration.sh' <<<"$transport_listing"
+grep -Fxq 'cloud-init/split/runtime/scripts/ensure-host-null-device.sh' <<<"$transport_listing"
 grep -Fxq 'cloud-init/split/migrate-message-mcp-token-binding.sh' <<<"$transport_listing"
 grep -Fxq 'canonical-bundle.tar.gz' <<<"$transport_listing"
 node "$ROOT/scripts/json.mjs" check "$DIREXTALK_WORKDIR/state.json" \

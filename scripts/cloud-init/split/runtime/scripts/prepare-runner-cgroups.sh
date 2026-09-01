@@ -5,31 +5,10 @@
 # caller-supplied unit, user, path, command, or image.
 set -Eeuo pipefail
 
-require_canonical_null_device() {
-  local path=/dev/null metadata file_type device_major device_minor owner mode
-  [ -c "$path" ] && [ ! -L "$path" ] || {
-    echo "runner cgroup preparation: /dev/null is not the canonical character device" >&2
-    exit 1
-  }
-  if metadata=$(stat -Lc '%F|%t|%T|%u:%g|%a' -- "$path"); then
-    :
-  else
-    echo "runner cgroup preparation: /dev/null metadata is unavailable" >&2
-    exit 1
-  fi
-  IFS='|' read -r file_type device_major device_minor owner mode <<<"$metadata"
-  [ "$file_type" = 'character special file' ] && \
-    [ "$device_major:$device_minor" = 1:3 ] && \
-    [ "$owner" = 0:0 ] && [ "$mode" = 666 ] || {
-      echo "runner cgroup preparation: /dev/null has a non-canonical device identity" >&2
-      exit 1
-    }
-}
-
-# This must precede every best-effort redirection in this root-owned helper.
-# A missing or replaced /dev/null must never be recreated or accepted while
-# runner identities and cgroup ownership are being prepared.
-require_canonical_null_device
+script_dir=$(cd -- "$(dirname -- "$0")" && pwd -P)
+# shellcheck disable=SC1091
+source "$script_dir/ensure-host-null-device.sh"
+dirextalk_ensure_host_null_device 'runner cgroup preparation'
 
 usage() {
   echo "usage: $0 [--dry-run] STACK_NAME" >&2
@@ -68,7 +47,6 @@ core_unit=dirextalk-core-runner@${stack_name}.service
 core_parent=${stack_name}-core-runner.slice
 
 sysusers_file=dirextalk-split-agent.conf
-script_dir=$(cd -- "$(dirname -- "$0")" && pwd -P)
 systemd_source_dir=$(cd -- "$script_dir/../systemd" && pwd -P)
 sysusers_source_dir=$(cd -- "$script_dir/../sysusers.d" && pwd -P)
 apparmor_source_dir=$(cd -- "$script_dir/../apparmor.d" && pwd -P)

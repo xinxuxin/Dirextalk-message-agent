@@ -7,9 +7,9 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/bin" "$tmp/host/etc/systemd/system"
 
-# Exercise the real integration entrypoint with a regular file mounted over
-# /dev/null. It must reject the host before argument handling or mutation and
-# leave the substituted file unchanged.
+# Exercise the real integration entrypoint with a mounted ordinary file at
+# /dev/null. This unprivileged namespace cannot create the replacement device,
+# so repair must fail without mutating the substituted file.
 if command -v bwrap >/dev/null 2>&1 && \
    bwrap --ro-bind / / /usr/bin/true >/dev/null 2>&1; then
   regular_null=$tmp/regular-null
@@ -22,7 +22,7 @@ if command -v bwrap >/dev/null 2>&1 && \
     echo 'host integration accepted a regular file as /dev/null' >&2
     exit 1
   fi
-  grep -Fq '/dev/null is not the canonical character device' "$tmp/invalid-null.stderr"
+  grep -Fq 'host integration apply:' "$tmp/invalid-null.stderr"
   [ "$(stat -c '%d:%i:%u:%g:%a' "$regular_null")" = "$regular_null_before" ]
 fi
 

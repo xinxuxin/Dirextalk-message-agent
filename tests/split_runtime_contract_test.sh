@@ -15,6 +15,7 @@ tests=(
   cleanup-local.test.sh
   cleanup-provision-failure.test.sh
   compose-runner-limits.test.sh
+  ensure-host-null-device.test.sh
   initialize-capability-ca.test.sh
   initialize-message-server.test.sh
   initialize-postgres.test.sh

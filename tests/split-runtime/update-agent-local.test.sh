@@ -6,9 +6,9 @@ script=$script_dir/update-agent-local.sh
 [ -x "$script" ]
 bash -n "$script"
 
-# The real update wrapper used to redirect runner preparation directly to
-# /dev/null. If that device was absent, the parent shell could create an
-# ordinary file before the preparation helper had any chance to reject it.
+# The real update wrapper must attempt repair before argument handling. This
+# unprivileged namespace cannot create a replacement device, so it must fail
+# without mutating the mounted ordinary file.
 if command -v bwrap >/dev/null 2>&1 && \
    bwrap --ro-bind / / /usr/bin/true >/dev/null 2>&1; then
   wrapper_tmp=$(mktemp -d "${TMPDIR:-/tmp}/dirextalk-update-null.XXXXXX")
@@ -21,7 +21,7 @@ if command -v bwrap >/dev/null 2>&1 && \
     echo 'Agent update accepted a regular file as /dev/null' >&2
     exit 1
   fi
-  grep -Fq '/dev/null is not the canonical character device' "$wrapper_tmp/stderr"
+  grep -Fq 'split-agent update:' "$wrapper_tmp/stderr"
   [ "$(stat -c '%d:%i:%u:%g:%a' "$regular_null")" = "$before" ]
   rm -rf -- "$wrapper_tmp"
 fi

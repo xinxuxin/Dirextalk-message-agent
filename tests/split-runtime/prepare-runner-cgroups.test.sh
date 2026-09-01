@@ -112,9 +112,9 @@ runner_test_tmp=$(mktemp -d "${TMPDIR:-/tmp}/dirextalk-runner-prep-test.XXXXXX")
 runner_test_cleanup() { rm -rf -- "$runner_test_tmp"; }
 trap runner_test_cleanup EXIT
 
-# Exercise the actual wrapper with an ordinary file mounted over /dev/null.
-# The helper must reject it before even its dry-run path performs a suppressed
-# host query, and it must leave the substituted file's identity untouched.
+# Exercise the actual wrapper with a mounted ordinary file at /dev/null. The
+# unprivileged namespace cannot create a replacement device, so repair must
+# fail without mutating the substituted file.
 if command -v bwrap >/dev/null 2>&1 && \
    bwrap --ro-bind / / /usr/bin/true >/dev/null 2>&1; then
   regular_null=$runner_test_tmp/regular-null
@@ -127,8 +127,7 @@ if command -v bwrap >/dev/null 2>&1 && \
     echo "runner preparation accepted a regular file as /dev/null" >&2
     exit 1
   fi
-  grep -Fq '/dev/null is not the canonical character device' \
-    "$runner_test_tmp/invalid-null.stderr"
+  grep -Fq 'runner cgroup preparation:' "$runner_test_tmp/invalid-null.stderr"
   [ "$(stat -c '%d:%i:%u:%g:%a' "$regular_null")" = "$regular_null_before" ]
 fi
 

@@ -90,6 +90,7 @@ const slowTests = [
 ];
 
 const affectedRules = [
+  [/^scripts\/cloud-init\/split\/runtime\/scripts\/ensure-host-null-device\.sh$/, ["tests/split_runtime_contract_test.sh", "tests/host_integration_atomic_test.sh", "tests/existing_node_update_test.sh"]],
   [/^scripts\/lib\/git-bash\.sh$/, ["tests/git_bash_windows_contract_test.sh", "tests/local_paths_test.sh"]],
   [/^scripts\/lib\/local-paths\.sh$|^scripts\/lib\/paths\.sh$/, ["tests/local_paths_test.sh", "tests/git_bash_windows_contract_test.sh"]],
   [/^scripts\/lib\/json(?:-worker)?\.mjs$|^scripts\/lib\/json\.sh$|^scripts\/json\.mjs$/, ["tests/json_helper_test.sh", "tests/atomic_write_test.sh", "tests/existing_node_update_test.sh"]],

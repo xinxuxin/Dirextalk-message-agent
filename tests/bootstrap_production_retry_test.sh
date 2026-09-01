@@ -109,6 +109,8 @@ cat >"$split/scripts/export-portal-bootstrap.sh" <<'EOF'
 printf '{"ready":true}\n' >"$2"
 chmod 0400 "$2"
 EOF
+cp "$ROOT/scripts/cloud-init/split/runtime/scripts/ensure-host-null-device.sh" \
+  "$split/scripts/ensure-host-null-device.sh"
 chmod 0755 "$split/scripts/"*.sh
 printf '%s\n' extension >"$split/systemd/dirextalk-extension-runner@.service"
 printf '%s\n' core >"$split/systemd/dirextalk-core-runner@.service"

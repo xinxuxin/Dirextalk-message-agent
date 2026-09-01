@@ -79,6 +79,7 @@ required=(
   sysusers.d/dirextalk-split-agent.conf
   scripts/provision-local.sh
   scripts/prepare-host-dependencies.sh
+  scripts/ensure-host-null-device.sh
   scripts/prepare-runner-cgroups.sh
   scripts/prepare-agent-start-local.sh
   scripts/refresh-message-mcp-token.sh

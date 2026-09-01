@@ -2,25 +2,10 @@
 # Preflight, stage, reconcile, and atomically commit a split tooling revision.
 set -euo pipefail
 
-require_canonical_null_device() {
-  local metadata
-  [ -c /dev/null ] && [ ! -L /dev/null ] || {
-    printf 'host integration apply: /dev/null is not the canonical character device\n' >&2
-    exit 1
-  }
-  metadata=$(stat -Lc '%F|%t|%T|%u:%g|%a' -- /dev/null) || {
-    printf 'host integration apply: /dev/null metadata is unavailable\n' >&2
-    exit 1
-  }
-  [ "$metadata" = 'character special file|1|3|0:0|666' ] || {
-    printf 'host integration apply: /dev/null has a non-canonical device identity\n' >&2
-    exit 1
-  }
-}
-
-# Validate before authorization, lock creation, extraction, or any suppressed
-# command in the staged integration payload.
-require_canonical_null_device
+integration_script_dir=$(cd -- "$(dirname -- "$0")" && pwd -P)
+# shellcheck disable=SC1091
+source "$integration_script_dir/runtime/scripts/ensure-host-null-device.sh"
+dirextalk_ensure_host_null_device 'host integration apply'
 
 die() { printf 'host integration apply: %s\n' "$*" >&2; exit 1; }
 report_failed_command() {

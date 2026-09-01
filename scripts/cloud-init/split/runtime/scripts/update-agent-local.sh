@@ -1,27 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-require_canonical_null_device() {
-  local metadata
-  [ -c /dev/null ] && [ ! -L /dev/null ] || {
-    printf 'split-agent update: /dev/null is not the canonical character device\n' >&2
-    exit 1
-  }
-  metadata=$(stat -Lc '%F|%t|%T|%u:%g|%a' -- /dev/null) || {
-    printf 'split-agent update: /dev/null metadata is unavailable\n' >&2
-    exit 1
-  }
-  [ "$metadata" = 'character special file|1|3|0:0|666' ] || {
-    printf 'split-agent update: /dev/null has a non-canonical device identity\n' >&2
-    exit 1
-  }
-}
-
-# Validate before the first suppressed command. Otherwise a missing device can
-# be recreated as an ordinary file by the shell before runner setup begins.
-require_canonical_null_device
-
 script_dir=$(cd "$(dirname "$0")" && pwd -P)
+# shellcheck disable=SC1091
+source "$script_dir/ensure-host-null-device.sh"
+dirextalk_ensure_host_null_device 'split-agent update'
 stack_dir=$(cd "$script_dir/.." && pwd -P)
 die() { printf 'split-agent update: %s\n' "$*" >&2; exit 1; }
 negative() { printf 'split-agent update: %s\n' "$*" >&2; exit 3; }

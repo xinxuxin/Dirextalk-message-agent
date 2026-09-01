@@ -24,6 +24,7 @@ files=(
   scripts/initialize-message-server.sh
   scripts/materialize-agent-secrets.sh
   scripts/message-server-entrypoint.sh
+  scripts/ensure-host-null-device.sh
   scripts/prepare-runner-cgroups.sh
   scripts/prepare-agent-start-local.sh
   scripts/refresh-message-mcp-token.sh
@@ -54,6 +55,7 @@ DIREXTALK_SPLIT_RUNTIME_ROOT="$split" \
 tar -tzf "$bundle" deploy/split-agent/compose.yaml >/dev/null
 tar -tzf "$bundle" deploy/split-agent/compose.production.yaml >/dev/null
 tar -tzf "$bundle" deploy/split-agent/scripts/prepare-runner-cgroups.sh >/dev/null
+tar -tzf "$bundle" deploy/split-agent/scripts/ensure-host-null-device.sh >/dev/null
 tar -tzf "$bundle" deploy/split-agent/scripts/prepare-host-dependencies.sh >/dev/null
 tar -tzf "$bundle" deploy/split-agent/scripts/start-local.sh >/dev/null
 tar -tzf "$bundle" deploy/split-agent/scripts/refresh-message-mcp-token.sh >/dev/null
@@ -90,6 +92,7 @@ printf '%s\n' "$repository_revision" | grep -Eq '^[0-9a-f]{40}$'
 [ "$repository_revision" = "$(sed -n 's/^DIREXTALK_SPLIT_SOURCE_REVISION=//p' "$ROOT/scripts/cloud-init/split/release.env")" ]
 tar -tzf "$repository_bundle" deploy/split-agent/compose.production.yaml >/dev/null
 tar -tzf "$repository_bundle" deploy/split-agent/scripts/refresh-message-mcp-token.sh >/dev/null
+tar -tzf "$repository_bundle" deploy/split-agent/scripts/ensure-host-null-device.sh >/dev/null
 tar -tzf "$repository_bundle" deploy/split-agent/scripts/update-message-server-local.sh >/dev/null
 tar -xOzf "$repository_bundle" deploy/split-agent/scripts/cleanup-local.sh \
   | grep -F 'manifest TLS mode must be edge-terminated' >/dev/null
@@ -257,6 +260,8 @@ cat >"$fresh_split/scripts/prepare-host-dependencies.sh" <<'EOF'
 #!/usr/bin/env bash
 exit 0
 EOF
+cp "$ROOT/scripts/cloud-init/split/runtime/scripts/ensure-host-null-device.sh" \
+  "$fresh_split/scripts/ensure-host-null-device.sh"
 chmod 0755 "$fresh_split/scripts/"*.sh
 printf '%s\n' extension >"$fresh_split/systemd/dirextalk-extension-runner@.service"
 printf '%s\n' core >"$fresh_split/systemd/dirextalk-core-runner@.service"
@@ -411,6 +416,8 @@ cat >"$edge_split/scripts/cleanup-provision-failure.sh" <<'EOF'
 #!/usr/bin/env bash
 exit 99
 EOF
+cp "$ROOT/scripts/cloud-init/split/runtime/scripts/ensure-host-null-device.sh" \
+  "$edge_split/scripts/ensure-host-null-device.sh"
 chmod 0755 "$edge_split/scripts/"*.sh
 printf '%s\n' cccccccccccccccccccccccccccccccccccccccc >"$edge_split/SOURCE_REVISION"
 (cd "$edge_split" && find . -type f ! -name SOURCE_FILES.sha256 -print0 \
@@ -518,7 +525,7 @@ grep -Eq 'up -d --wait$' "$edge_calls" || {
   exit 1
 }
 
-for relative in compose.production.yaml scripts/update-message-server-local.sh scripts/prepare-runner-cgroups.sh; do
+for relative in compose.production.yaml scripts/update-message-server-local.sh scripts/ensure-host-null-device.sh scripts/prepare-runner-cgroups.sh; do
   missing="$split/$relative"
   mv "$missing" "$missing.absent"
   if DIREXTALK_SPLIT_RUNTIME_ROOT="$split" \
