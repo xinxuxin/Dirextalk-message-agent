@@ -662,6 +662,7 @@ _resume_host_bootstrap() {
       cloud-init/split/edge-compose.override.yaml \
       cloud-init/split/bootstrap-production.sh \
       cloud-init/split/apply-host-integration.sh \
+      cloud-init/split/runtime/scripts/ensure-host-null-device.sh \
       cloud-init/split/authorize-split-source-revision.sh \
       cloud-init/split/advance-split-source-revision.sh \
       cloud-init/split/release.env \

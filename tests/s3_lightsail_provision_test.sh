@@ -161,6 +161,11 @@ grep -q '^ssh .*bootstrap-host\.sh.*--record-stable-ip.*203\.0\.113\.144.*apply-
 grep -q '^ssh .*apply-host-integration\.sh.*cloud-init.*status.*--wait.*printf' "$CALLS" || { cat "$CALLS" >&2; exit 1; }
 grep -q '^ssh .*apply-host-integration\.sh.*203\.0\.113\.144.*us-east-1' "$CALLS" || { cat "$CALLS" >&2; exit 1; }
 grep -q -- '--no-same-owner' "$CALLS" || { cat "$CALLS" >&2; exit 1; }
+grep -Fxq 'cloud-init/split/runtime/scripts/ensure-host-null-device.sh' "$tmp/integration-upload.list" || {
+  echo 'fresh deployment bundle must include the host null-device repair helper' >&2
+  cat "$tmp/integration-upload.list" >&2
+  exit 1
+}
 identity_line=$(grep -n '^ssh .*StrictHostKeyChecking=accept-new.*machine_id_sha' "$CALLS" | head -n1 | cut -d: -f1)
 strict_dns_line=$(grep -n '^ssh .*StrictHostKeyChecking=yes.*python3' "$CALLS" | head -n1 | cut -d: -f1)
 [ -n "$identity_line" ] && [ -n "$strict_dns_line" ] && [ "$identity_line" -lt "$strict_dns_line" ] || { cat "$CALLS" >&2; exit 1; }
